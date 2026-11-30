@@ -4,6 +4,9 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/Dorian.unity
+    guid: 66a5003880dbe51489b0c72b196df20c
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

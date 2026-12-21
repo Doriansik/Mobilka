@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 4612414218961190233}
   - component: {fileID: 2080869251745758802}
   - component: {fileID: 405327501769791596}
+  - component: {fileID: 6243105580117728401}
   m_Layer: 0
   m_Name: satelite_1
   m_TagString: Obstacle
@@ -67,6 +68,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4acc34923a63429408c446e8042876c4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DestructibleObstacle
+--- !u!114 &6243105580117728401
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7128508327797832857}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dd85e58a6656460c828fd43fff5942ec, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ParticleExplosion
+  material: {fileID: 2100000, guid: 6cebf3866fa466a4dbd1adb0d9c541f1, type: 2}
 --- !u!1 &7503846831980758022
 GameObject:
   m_ObjectHideFlags: 0

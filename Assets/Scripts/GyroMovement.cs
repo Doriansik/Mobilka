@@ -1,58 +1,132 @@
 using UnityEngine;
 
+[RequireComponent(typeof(Rigidbody))]
 public class GyroMovement : MonoBehaviour
 {
-    [SerializeField] private Rigidbody rb;
-    [SerializeField] private float moveSpeed;
+    private const float DefaultMoveSpeed = 12f;
+    private const float DefaultMinBound = -4f;
+    private const float DefaultMaxBound = 4f;
+    private const float DefaultStartFallSpeed = 3f;
+    private const float DefaultGrowthRate = 0.05f;
+    private const float DefaultMaxFallSpeed = 40f;
+    private const float DirectionNormal = 1f;
+    private const float DirectionInverted = -1f;
 
+    [Header("References")]
+    [SerializeField] private Rigidbody targetRigidbody;
+
+    [Header("Movement Settings")]
+    [SerializeField] private float moveSpeed = DefaultMoveSpeed;
     [SerializeField] private bool invertX = false;
     [SerializeField] private bool invertZ = false;
+    [SerializeField] private bool syncRotationWithGyro = false;
 
-    [Header("Granice ruchu (takie same jak w ObstacleSpawner)")]
-    [SerializeField] private float minX = -4f;
-    [SerializeField] private float maxX = 4f;
-    [SerializeField] private float minZ = -4f;
-    [SerializeField] private float maxZ = 4f;
+    [Header("Play Area Bounds")]
+    [SerializeField] private float minX = DefaultMinBound;
+    [SerializeField] private float maxX = DefaultMaxBound;
+    [SerializeField] private float minZ = DefaultMinBound;
+    [SerializeField] private float maxZ = DefaultMaxBound;
 
-    [Header("Spadanie (wykladnicze)")]
-    [SerializeField] private float startFallSpeed = 3f;  // predkosc spadania na starcie
-    [SerializeField] private float growthRate = 0.05f;   // o ile % na sekunde rosnie predkosc (0.05 = 5%/s)
-    [SerializeField] private float maxFallSpeed = 40f;   // limit, zeby predkosc nie rosla w nieskonczonosc
+    [Header("Exponential Fall")]
+    [SerializeField] private float startFallSpeed = DefaultStartFallSpeed;
+    [SerializeField] private float growthRate = DefaultGrowthRate;
+    [SerializeField] private float maxFallSpeed = DefaultMaxFallSpeed;
 
-    private Gyroscope gyroscope;
-    private float fallTime;
-
+    private IMovementInput movementInput;
+    private float elapsedFallTime;
 
     private void Awake()
     {
-        gyroscope = Input.gyro;
-        gyroscope.enabled = true;
+        if (targetRigidbody == null)
+        {
+            targetRigidbody = GetComponent<Rigidbody>();
+        }
+
+        InitializeInputProvider();
+    }
+
+    private void InitializeInputProvider()
+    {
+#if UNITY_EDITOR
+        movementInput = new EditorKeyboardInput();
+#else
+        movementInput = new MobileGyroInput();
+#endif
     }
 
     private void FixedUpdate()
     {
-        // obrot przez Rigidbody, nie przez transform - ustawianie transform "teleportuje" kule i psuje kolizje
-        rb.MoveRotation(gyroscope.attitude);
-
-        // przechylenie telefonu z akcelerometru: x = lewo/prawo, y = przod/tyl (-1..1)
-        Vector3 tilt = Input.acceleration;
-        float velocityX = tilt.x * moveSpeed * (invertX ? -1f : 1f);
-        float velocityZ = tilt.y * moveSpeed * (invertZ ? -1f : 1f);
-
-        // v(t) = v0 * e^(k*t)
-        fallTime += Time.fixedDeltaTime;
-        float fallSpeed = Mathf.Min(startFallSpeed * Mathf.Exp(growthRate * fallTime), maxFallSpeed);
-
-        // nie wypuszczaj gracza poza obszar, w ktorym spawnuja sie przeszkody
-        Vector3 p = rb.position;
-        if ((p.x <= minX && velocityX < 0f) || (p.x >= maxX && velocityX > 0f)) velocityX = 0f;
-        if ((p.z <= minZ && velocityZ < 0f) || (p.z >= maxZ && velocityZ > 0f)) velocityZ = 0f;
-        if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ)
+        if (syncRotationWithGyro)
         {
-            rb.position = new Vector3(Mathf.Clamp(p.x, minX, maxX), p.y, Mathf.Clamp(p.z, minZ, maxZ));
+            targetRigidbody.MoveRotation(movementInput.GetDeviceRotation());
         }
 
-        // X = lewo/prawo, Z = gora/dol ekranu (kamera patrzy z gory), Y = spadanie
-        rb.linearVelocity = new Vector3(velocityX, -fallSpeed, velocityZ);
+        Vector2 planarVelocity = CalculatePlanarVelocity();
+        float currentFallSpeed = CalculateFallSpeed();
+
+        planarVelocity = ApplyBoundaryConstraints(planarVelocity);
+
+        targetRigidbody.linearVelocity = new Vector3(
+            planarVelocity.x,
+            -currentFallSpeed,
+            planarVelocity.y
+        );
+    }
+
+    private Vector2 CalculatePlanarVelocity()
+    {
+        Vector2 tilt = movementInput.GetTiltInput();
+        float dirX = invertX ? DirectionInverted : DirectionNormal;
+        float dirZ = invertZ ? DirectionInverted : DirectionNormal;
+
+        return new Vector2(
+            tilt.x * moveSpeed * dirX,
+            tilt.y * moveSpeed * dirZ
+        );
+    }
+
+    private float CalculateFallSpeed()
+    {
+        elapsedFallTime += Time.fixedDeltaTime;
+        float exponentialSpeed = startFallSpeed * Mathf.Exp(growthRate * elapsedFallTime);
+        return Mathf.Min(exponentialSpeed, maxFallSpeed);
+    }
+
+    private Vector2 ApplyBoundaryConstraints(Vector2 velocity)
+    {
+        Vector3 currentPosition = targetRigidbody.position;
+
+        if ((currentPosition.x <= minX && velocity.x < 0f) || (currentPosition.x >= maxX && velocity.x > 0f))
+        {
+            velocity.x = 0f;
+        }
+
+        if ((currentPosition.z <= minZ && velocity.y < 0f) || (currentPosition.z >= maxZ && velocity.y > 0f))
+        {
+            velocity.y = 0f;
+        }
+
+        Vector3 clampedPosition = new Vector3(
+            Mathf.Clamp(currentPosition.x, minX, maxX),
+            currentPosition.y,
+            Mathf.Clamp(currentPosition.z, minZ, maxZ)
+        );
+
+        if (clampedPosition != currentPosition)
+        {
+            targetRigidbody.MovePosition(clampedPosition);
+        }
+
+        return velocity;
+    }
+
+    public void RecalibrateInput()
+    {
+        movementInput?.Calibrate();
+    }
+
+    public void ResetFallSpeed()
+    {
+        elapsedFallTime = 0f;
     }
 }

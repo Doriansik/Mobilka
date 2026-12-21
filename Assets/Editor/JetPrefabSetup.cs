@@ -18,6 +18,8 @@ static class JetPrefabSetup
     static JetPrefabSetup()
     {
         EditorApplication.delayCall += AutoRun;
+        // Takze po otwarciu/przeladowaniu sceny z dysku (np. po git pull), inaczej zostaje zwykly jet bez plomieni.
+        EditorSceneManager.sceneOpened += (scene, mode) => EditorApplication.delayCall += AutoRun;
     }
 
     static void AutoRun()

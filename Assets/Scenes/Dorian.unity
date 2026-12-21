@@ -1494,8 +1494,8 @@ MonoBehaviour:
   maxTiltAngle: 25
   tiltSmoothSpeed: 10
   maxReferenceSpeed: 12
-  invertRollX: 1
-  invertPitchZ: 0
+  invertRollX: 0
+  invertPitchZ: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

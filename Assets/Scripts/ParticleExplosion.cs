@@ -2,34 +2,42 @@ using UnityEngine;
 
 // Wybuch z samych czastek. Gdy obiekt zostanie zniszczony (DestructibleObstacle.OnDestroyed),
 // w jego miejscu powstaje osobny obiekt "Explosion" z trzema ParticleSystemami:
-// blysk, ogien, iskry. Usuwa sie sam po wygasnieciu. Obiekt moze wracac do puli - dziala wielokrotnie.
+// pierscien fali uderzeniowej z blyskiem (jak w starym SpaceExplosion), ogien, iskry. Usuwa sie sam po wygasnieciu. Obiekt moze wracac do puli - dziala wielokrotnie.
 public class ParticleExplosion : MonoBehaviour
 {
-    [Header("Blysk")]
-    public float flashSize = 2.5f;
-    public float flashLifetime = 0.15f;
+    [Header("Pierscien + blysk")]
+    [Tooltip("Promien pierscienia = promien obiektu * mnoznik")]
+    public float ringSizeMul = 2.2f;
+    public float ringLifetime = 0.6f;
+    public Color ringColor = new Color(0.6f, 0.8f, 1f);
     public Color flashColor = new Color(1f, 0.95f, 0.85f);
+    [Tooltip("Jak szybko gasnie blysk [1/s]")]
+    public float flashDecay = 14f;
+    public float ringIntensity = 1.5f;
+    [Tooltip("Max odchylenie plaszczyzny pierscienia od ustawienia przodem do kamery [deg]. 0 = zawsze przodem, 90 = moze byc bokiem (kreska)")]
+    [Range(0f, 90f)] public float ringMaxTilt = 60f;
+    [Tooltip("Jaka czesc quada zajmuje pierscien na koncu (reszta to zapas na krawedz)")]
+    [Range(0.3f, 1f)] public float ringFill = 0.75f;
 
     [Header("Ogien")]
-    public int fireCount = 40;
-    public float fireSpeed = 3f;
-    public float fireSize = 0.6f;
-    public float fireLifetime = 0.8f;
+    public int fireCount = 80;
+    public float fireSpeed = 3.5f;
+    public float fireSize = 0.35f;
+    public float fireLifetime = 0.45f;
     public Color fireHot = new Color(1f, 0.9f, 0.6f);
     public Color fireMid = new Color(1f, 0.45f, 0.1f);
     public Color fireEnd = new Color(0.5f, 0.08f, 0.02f);
 
     [Header("Iskry")]
-    public int sparkCount = 30;
-    public float sparkSpeed = 8f;
-    public float sparkSize = 0.08f;
-    public float sparkLifetime = 0.6f;
+    public int sparkCount = 60;
+    public float sparkSpeed = 6f;
+    public float sparkSize = 0.06f;
+    public float sparkLifetime = 0.35f;
     public Color sparkColor = new Color(1f, 0.8f, 0.4f);
 
     [Header("Jasnosc (Intensity shadera) dla warstw")]
-    public float flashIntensity = 1.5f;
-    public float fireIntensity = 1.2f;
-    public float sparkIntensity = 2f;
+    public float fireIntensity = 1.6f;
+    public float sparkIntensity = 2.5f;
 
     [Header("Skala")]
     [Tooltip("Wlaczone: wartosci powyzej mnozone przez rozmiar obiektu / referenceSize")]
@@ -37,10 +45,13 @@ public class ParticleExplosion : MonoBehaviour
     [Tooltip("Rozmiar obiektu (najdluzszy bok bounds), przy ktorym wartosci sa 1:1")]
     public float referenceSize = 1f;
 
-    [Header("Material (Mobilka/RocketExhaust)")]
+    [Header("Material ognia/iskier (Mobilka/RocketExhaust)")]
     public Material material;
+    [Tooltip("Pusty = tworzony z shadera Mobilka/ShockwaveParticle")]
+    public Material ringMaterial;
 
     static Material fallbackMaterial;
+    static Material fallbackRingMaterial;
     DestructibleObstacle destructible;
 
     void OnEnable()
@@ -58,12 +69,14 @@ public class ParticleExplosion : MonoBehaviour
     {
         Vector3 center = transform.position;
         float s = 1f;
+        float radius = 0.5f;
         var renderers = GetComponentsInChildren<Renderer>();
         if (renderers.Length > 0)
         {
             Bounds b = renderers[0].bounds;
             for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
             center = b.center;
+            radius = Mathf.Max(b.extents.magnitude, 0.5f);
             if (scaleToObject)
                 s = Mathf.Max(b.size.x, b.size.y, b.size.z) / Mathf.Max(0.0001f, referenceSize);
         }
@@ -72,16 +85,43 @@ public class ParticleExplosion : MonoBehaviour
         root.transform.position = center;
         Material mat = GetMaterial();
 
-        // Blysk: jedna duza czastka, bardzo krotko.
-        var flash = AddSystem(root, "Flash", mat, flashIntensity);
+        // Pierscien + blysk: jedna czastka, shader liczy rozszerzanie z wieku czastki.
+        var ring = AddSystem(root, "Shockwave", GetRingMaterial(), ringIntensity);
         {
-            var main = flash.main;
-            main.startLifetime = flashLifetime;
+            var main = ring.main;
+            main.startLifetime = ringLifetime;
             main.startSpeed = 0f;
-            main.startSize = flashSize * s;
-            Burst(flash, 1);
-            Fade(flash, flashColor, flashColor, flashColor);
-            Grow(flash, 0.6f, 1.2f);
+            main.startSize = 2f * radius * ringSizeMul / ringFill;
+            main.startColor = ringColor;
+            main.startRotation = 0f;
+            // Orientacje daje obiekt: przodem do kamery + losowe pochylenie i obrot wokol osi pierscienia.
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            Camera cam = Camera.main;
+            Quaternion facing = cam != null ? cam.transform.rotation : Quaternion.identity;
+            float axisAngle = Random.Range(0f, 360f);
+            Vector3 tiltAxis = new Vector3(Mathf.Cos(axisAngle * Mathf.Deg2Rad), Mathf.Sin(axisAngle * Mathf.Deg2Rad), 0f);
+            ring.transform.rotation = facing
+                * Quaternion.AngleAxis(Random.Range(0f, ringMaxTilt), tiltAxis)
+                * Quaternion.AngleAxis(Random.Range(0f, 360f), Vector3.forward);
+            Burst(ring, 1);
+            var r = ring.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.Mesh;
+            r.mesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+            r.alignment = ParticleSystemRenderSpace.Local;
+            r.SetActiveVertexStreams(new System.Collections.Generic.List<ParticleSystemVertexStream>
+            {
+                ParticleSystemVertexStream.Position,
+                ParticleSystemVertexStream.Color,
+                ParticleSystemVertexStream.UV,
+                ParticleSystemVertexStream.AgePercent,
+                ParticleSystemVertexStream.StableRandomX,
+            });
+            var mpb = new MaterialPropertyBlock();
+            r.GetPropertyBlock(mpb);
+            mpb.SetColor("_FlashColor", flashColor);
+            mpb.SetFloat("_FlashDecay", flashDecay * ringLifetime);
+            mpb.SetFloat("_RingFill", ringFill);
+            r.SetPropertyBlock(mpb);
         }
 
         // Ogien: kula czastek rozlatujaca sie i hamujaca.
@@ -123,7 +163,11 @@ public class ParticleExplosion : MonoBehaviour
             r.velocityScale = 0.04f;
         }
 
-        float maxLife = Mathf.Max(flashLifetime, fireLifetime, sparkLifetime);
+        ring.Play();
+        fire.Play();
+        sparks.Play();
+
+        float maxLife = Mathf.Max(ringLifetime, fireLifetime, sparkLifetime);
         Destroy(root, maxLife + 0.5f);
     }
 
@@ -162,7 +206,6 @@ public class ParticleExplosion : MonoBehaviour
         mpb.SetFloat("_HaloStrength", 0f);
         r.SetPropertyBlock(mpb);
 
-        ps.Play();
         return ps;
     }
 
@@ -188,6 +231,17 @@ public class ParticleExplosion : MonoBehaviour
         var sol = ps.sizeOverLifetime;
         sol.enabled = true;
         sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, from, 1f, to));
+    }
+
+    Material GetRingMaterial()
+    {
+        if (ringMaterial != null) return ringMaterial;
+        if (fallbackRingMaterial == null)
+        {
+            var sh = Shader.Find("Mobilka/ShockwaveParticle");
+            if (sh != null) fallbackRingMaterial = new Material(sh);
+        }
+        return fallbackRingMaterial;
     }
 
     Material GetMaterial()
